@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Журнал сроков годности — Буквоед</title>
+    <style>
+        /* Стили точно такие же, как в предыдущих версиях — можно скопировать из моего предыдущего сообщения, они уже есть. Я их здесь сокращу для краткости, но в реальном коде они должны быть полными. */
+        * { box-sizing: border-box; font-family: 'Segoe UI', Roboto, sans-serif; }
+        body { background: #f5f5f5; margin: 0; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .card { background: white; border-radius: 30px; padding: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); margin-bottom: 25px; border: 1px solid #f0f0f0; }
+        h1, h2 { color: #000; font-weight: 400; border-bottom: 3px solid #e60012; padding-bottom: 10px; margin-top: 0; }
+        h2 { font-size: 20px; border-bottom: 2px solid #e60012; }
+        .form-row { display: flex; flex-wrap: wrap; gap: 15px; margin-bottom: 15px; align-items: flex-end; }
+        .form-group { flex: 1 1 200px; }
+        .form-group label { display: block; font-weight: 600; color: #333; margin-bottom: 5px; font-size: 14px; }
+        .form-group input { width: 100%; padding: 12px 15px; border: 2px solid #ddd; border-radius: 30px; font-size: 15px; outline: none; transition: 0.2s; }
+        .form-group input:focus { border-color: #e60012; }
+        .btn { background: #000; color: white; border: none; padding: 12px 30px; border-radius: 60px; font-size: 16px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: 0.2s; }
+        .btn:hover { background: #333; }
+        .btn-red { background: #e60012; }
+        .btn-red:hover { background: #b3000f; }
+        .btn-success { background: #2e7d32; }
+        .btn-success:hover { background: #1b5e20; }
+        .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 25px; }
+        .stat-card { background: #fafafa; border-radius: 20px; padding: 15px; text-align: center; border: 1px solid #eee; }
+        .stat-card.expired { background: #ffebee; border-color: #ef5350; }
+        .stat-card.today { background: #fff3e0; border-color: #ff9800; }
+        .stat-card.tomorrow { background: #fff8e1; border-color: #ffb74d; }
+        .stat-card.after { background: #e8f5e9; border-color: #66bb6a; }
+        .stat-number { font-size: 32px; font-weight: 700; }
+        .stat-label { font-size: 14px; color: #666; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; background: white; border-radius: 15px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        th { background: #f0f0f0; padding: 12px; text-align: left; font-weight: 600; }
+        td { padding: 10px 12px; border-bottom: 1px solid #eee; }
+        .expired-row td { background: #ffebee; }
+        .today-row td { background: #fff3e0; }
+        .tomorrow-row td { background: #fff8e1; }
+        .after-row td { background: #e8f5e9; }
+        .status { margin: 15px 0; padding: 12px; border-radius: 30px; text-align: center; font-weight: 500; display: none; }
+        .status.success { background: #e8f5e9; color: #2e7d32; display: block; }
+        .status.error { background: #ffebee; color: #c62828; display: block; }
+        .loading { text-align: center; padding: 40px; color: #666; }
+        .responsible-block { display: flex; align-items: center; gap: 15px; flex-wrap: wrap; margin-bottom: 20px; background: #f5f5f5; padding: 15px; border-radius: 20px; }
+        .responsible-input { padding: 10px 15px; border: 2px solid #ddd; border-radius: 30px; font-size: 16px; min-width: 250px; flex: 1; }
+        .date-info { color: #666; font-size: 14px; }
+        @media print { .no-print { display: none; } .card { box-shadow: none; padding: 0; } body { background: white; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Шапка с ответственным -->
+        <div class="responsible-block no-print">
+            <span style="font-weight:600;">👤 Ответственный:</span>
+            <input type="text" id="responsibleName" class="responsible-input" placeholder="ФИО сотрудника">
+            <div class="date-info" id="currentDateTime"></div>
+        </div>
+
+        <!-- Форма добавления -->
+        <div class="card no-print">
+            <h2>➕ Добавить запись</h2>
+            <div class="form-row">
+                <div class="form-group"><label>📚 BookID</label><input type="text" id="bookId" placeholder="Например: 978-5-04-123456-7"></div>
+                <div class="form-group"><label>📖 Название товара</label><input type="text" id="title" placeholder="Война и мир"></div>
+                <div class="form-group"><label>🔢 Количество</label><input type="number" id="quantity" min="1" value="1"></div>
+                <div class="form-group"><label>📅 Срок годности</label><input type="date" id="expiryDate"></div>
+                <div class="form-group"><button class="btn-success" onclick="addRecord()" style="margin-top:22px;">💾 Добавить</button></div>
+            </div>
+            <div id="addStatus" class="status"></div>
+        </div>
+
+        <!-- Отчёт -->
+        <div class="card">
+            <h1>📋 Отчёт по срокам годности</h1>
+            <div class="stats-grid" id="stats"></div>
+            <div id="reportContent"><div class="loading">⏳ Загрузка данных...</div></div>
+            <div class="no-print" style="margin-top:20px; display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
+                <button class="btn" onclick="loadReport()">🔄 Обновить</button>
+                <button class="btn-red" onclick="printReport()">🖨️ Печать отчёта</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ⚠️ ВАШ URL ОТ GOOGLE APPS SCRIPT (замените, если нужно)
+        const API_URL = 'https://script.google.com/macros/s/AKfycby1SRkjEsahlGyKMgJwgNBRRPDo8LFg5p28IpEr7-BKk3Q17ZexOod02I3kcZn2LDvtPg/exec';
+
+        // Форматирование даты
+        function formatDate(date) {
+            const d = new Date(date);
+            const day = String(d.getDate()).padStart(2, '0');
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const year = d.getFullYear();
+            return `${day}.${month}.${year}`;
+        }
+
+        // Загрузка отчёта
+        async function loadReport() {
+            const reportDiv = document.getElementById('reportContent');
+            reportDiv.innerHTML = '<div class="loading">⏳ Загрузка...</div>';
+            
+            try {
+                const response = await fetch(API_URL + '?t=' + Date.now());
+                const data = await response.json();
+                
+                if (!data.success) throw new Error(data.error || 'Ошибка загрузки');
+                
+                renderReport(data);
+            } catch (error) {
+                reportDiv.innerHTML = `<div class="status error">❌ ${error.message}</div>`;
+            }
+        }
+
+        // Отрисовка отчёта
+        function renderReport(data) {
+            const stats = data.stats;
+            document.getElementById('stats').innerHTML = `
+                <div class="stat-card expired"><div class="stat-number">${stats.expired}</div><div class="stat-label">Просрочено</div></div>
+                <div class="stat-card today"><div class="stat-number">${stats.today}</div><div class="stat-label">Снять сегодня</div></div>
+                <div class="stat-card tomorrow"><div class="stat-number">${stats.tomorrow}</div><div class="stat-label">Снять завтра</div></div>
+                <div class="stat-card after"><div class="stat-number">${stats.after}</div><div class="stat-label">Послезавтра</div></div>
+            `;
+
+            const cats = data.categories;
+            let html = '';
+
+            const renderTable = (items, cls, title) => {
+                if (!items.length) return '';
+                let table = `<h3>${title}</h3><table><tr><th>BookID</th><th>Название</th><th>Кол-во</th><th>Срок годности</th></tr>`;
+                items.forEach(item => {
+                    table += `<tr class="${cls}-row"><td>${item.bookId}</td><td>${item.title}</td><td>${item.quantity}</td><td>${item.expiryDate}</td></tr>`;
+                });
+                table += '</table>';
+                return table;
+            };
+
+            html += renderTable(cats.expired, 'expired', '🚫 Просрочено');
+            html += renderTable(cats.today, 'today', '⚠️ Снять сегодня');
+            html += renderTable(cats.tomorrow, 'tomorrow', '📅 Снять завтра');
+            html += renderTable(cats.after, 'after', '🗓️ Послезавтра');
+
+            document.getElementById('reportContent').innerHTML = html || '<p style="text-align:center; padding:40px;">✅ Нет данных</p>';
+        }
+
+        // Добавление записи
+        async function addRecord() {
+            const bookId = document.getElementById('bookId').value.trim();
+            const title = document.getElementById('title').value.trim();
+            const quantity = document.getElementById('quantity').value;
+            const expiryDate = document.getElementById('expiryDate').value;
+            const statusDiv = document.getElementById('addStatus');
+
+            if (!bookId || !title || !quantity || !expiryDate) {
+                statusDiv.className = 'status error';
+                statusDiv.textContent = '❌ Заполните все поля';
+                return;
+            }
+
+            statusDiv.className = 'status';
+            statusDiv.textContent = '⏳ Отправка...';
+
+            try {
+                const formData = new URLSearchParams();
+                formData.append('action', 'add');
+                formData.append('bookId', bookId);
+                formData.append('title', title);
+                formData.append('quantity', quantity);
+                formData.append('expiryDate', expiryDate);
+
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    body: formData
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    statusDiv.className = 'status success';
+                    statusDiv.textContent = '✅ Добавлено!';
+                    document.getElementById('bookId').value = '';
+                    document.getElementById('title').value = '';
+                    document.getElementById('quantity').value = '1';
+                    document.getElementById('expiryDate').value = '';
+                    loadReport();
+                    setTimeout(() => statusDiv.className = 'status', 3000);
+                } else {
+                    statusDiv.className = 'status error';
+                    statusDiv.textContent = '❌ ' + (result.error || 'Ошибка');
+                }
+            } catch (error) {
+                statusDiv.className = 'status error';
+                statusDiv.textContent = '❌ Ошибка: ' + error.message;
+            }
+        }
+
+        // Печать
+        function printReport() {
+            const responsible = document.getElementById('responsibleName').value.trim() || '____________________';
+            const dateTime = document.getElementById('currentDateTime').textContent;
+            const statsHtml = document.getElementById('stats').innerHTML;
+            const content = document.getElementById('reportContent').innerHTML;
+            const win = window.open('', '_blank');
+            win.document.write(`
+                <html><head><title>Отчёт</title>
+                <style>body{font-family:Segoe UI;padding:30px} h1{border-bottom:2px solid #e60012}
+                .stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin:20px 0}
+                .stat-card{padding:15px;border-radius:10px;text-align:center;background:#fafafa}
+                table{border-collapse:collapse;width:100%;margin:20px 0}
+                th{background:#f0f0f0;padding:8px} td{padding:8px;border-bottom:1px solid #ddd}
+                .expired-row td{background:#ffebee} .today-row td{background:#fff3e0}
+                .tomorrow-row td{background:#fff8e1} .after-row td{background:#e8f5e9}
+                .signature{margin-top:40px}</style></head>
+                <body>
+                <h1>📋 Отчёт по срокам годности</h1>
+                <div><strong>Ответственный:</strong> ${responsible}</div>
+                <div><strong>Дата печати:</strong> ${dateTime}</div>
+                <div class="stats-grid">${statsHtml}</div>
+                ${content}
+                <div class="signature">_________________________ / ${responsible} /</div>
+                </body></html>
+            `);
+            win.document.close();
+            win.print();
+        }
+
+        // Обновление времени
+        function updateDateTime() {
+            const now = new Date();
+            document.getElementById('currentDateTime').textContent = now.toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'});
+        }
+
+        // Инициализация
+        window.addEventListener('load', () => {
+            updateDateTime();
+            setInterval(updateDateTime, 1000);
+            loadReport();
+        });
+    </script>
+</body>
+</html>
